@@ -278,7 +278,9 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                     "choose" if prev.is_none() && next.as_deref() == Some("case") => {
                         stack.push(("choose", "choose case", lx.start, lx.end));
                     }
-                    "if" if prev.is_none() && is_multiline_if(&lexemes, src, idx) => {
+                    "if" if matches!(prev.as_deref(), None | Some(";"))
+                        && is_multiline_if(&lexemes, src, idx) =>
+                    {
                         stack.push(("if", "if", lx.start, lx.end));
                     }
                     "do" if prev.is_none() => stack.push(("do", "do", lx.start, lx.end)),

@@ -451,4 +451,49 @@ end event
         };
         assert!(lsp::diagnostics(&proto_only).is_empty(), "forward prototypes snippet must have no diagnostics");
     }
+
+    #[test]
+    fn inline_and_continued_if_statements() {
+        let src = r#"if true then
+	if isnull(ls_po) then	ls_po = '';
+	if isnull(ls_pick) then	ls_pick = '';
+
+	if (ls_po = '' OR Trim(ls_po) = 'Customer P.O #' ) and (ls_pick = '') then
+		closewithreturn(this, sle_no.text)
+	elseif ls_po <> '' then
+		select max(invoiceno) into :ll_frompo_pick
+		from nvlt_inv
+		where customerpono = :ls_po;
+		commit;
+	elseif ls_pick <> '' then //#5195 Invoice search
+		select max(invoiceno) into :ll_frompo_pick
+		from nvlt_invd
+		where sodid in (select top 1 sodid from nvlt_pickd where pickno = :ls_pick);
+		commit;
+	end if
+
+	if (ls_po <> '' OR ls_pick <> '') then
+		if isnull(ll_frompo_pick) then ll_frompo_pick = 99999999 ;
+		ls_frompo_pick = string(ll_frompo_pick);
+		if ll_frompo_pick > 0 then this.sle_no.text = ls_frompo_pick;
+		closewithreturn(this, sle_no.text)
+	end if
+end if
+
+if (a = 1 &
+    or b = 2) then foo()
+
+x = 1; if y = 2 then
+    z = 3
+end if
+"#;
+        let doc = Document {
+            path: "/project/w_inv.srw".into(),
+            language: "powerscript".into(),
+            version: 1,
+            text: src.into(),
+        };
+        let diags = lsp::diagnostics(&doc);
+        assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
+    }
 }

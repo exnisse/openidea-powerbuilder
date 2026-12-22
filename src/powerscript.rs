@@ -1025,7 +1025,7 @@ pub fn folding(text: &str) -> Vec<Fold> {
                     "choose" if prev.is_none() && next.as_deref() == Some("case") => {
                         stack.push(("choose", start_line));
                     }
-                    "if" if prev.is_none() => {
+                    "if" if matches!(prev.as_deref(), None | Some(";")) => {
                         // Only fold multi-line `if ... then` (where nothing follows `then` on the same line)
                         if is_multiline_if(&lexemes, text, idx) {
                             stack.push(("if", start_line));
@@ -1048,19 +1048,39 @@ pub fn folding(text: &str) -> Vec<Fold> {
 
 pub(crate) fn is_multiline_if(lexemes: &[Lexeme], text: &str, if_idx: usize) -> bool {
     let mut i = if_idx + 1;
+    let mut saw_continuation = false;
     while i < lexemes.len() {
         let lx = lexemes[i];
-        if lx.kind == Kind::Newline {
-            return true;
-        }
-        if lx.kind == Kind::Ident && lx.text(text).eq_ignore_ascii_case("then") {
-            let mut j = i + 1;
-            while j < lexemes.len() && matches!(lexemes[j].kind, Kind::Comment | Kind::DocComment) {
-                j += 1;
+        match lx.kind {
+            Kind::Comment | Kind::DocComment => {
+                i += 1;
+                continue;
             }
-            return j >= lexemes.len() || lexemes[j].kind == Kind::Newline;
+            Kind::Newline => {
+                if saw_continuation {
+                    saw_continuation = false;
+                    i += 1;
+                    continue;
+                }
+                return true;
+            }
+            Kind::Op if lx.text(text) == "&" => {
+                saw_continuation = true;
+                i += 1;
+                continue;
+            }
+            Kind::Ident if lx.text(text).eq_ignore_ascii_case("then") => {
+                let mut j = i + 1;
+                while j < lexemes.len() && matches!(lexemes[j].kind, Kind::Comment | Kind::DocComment) {
+                    j += 1;
+                }
+                return j >= lexemes.len() || lexemes[j].kind == Kind::Newline;
+            }
+            _ => {
+                saw_continuation = false;
+                i += 1;
+            }
         }
-        i += 1;
     }
     true
 }
