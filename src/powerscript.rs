@@ -1000,7 +1000,9 @@ pub fn folding(text: &str) -> Vec<Fold> {
                 let prev = prev_on_line(&lexemes, idx).map(|p| lexemes[p].text(text).to_ascii_lowercase());
                 let next = next_sig(&lexemes, idx + 1).map(|n| lexemes[n].text(text).to_ascii_lowercase());
 
-                if prev.is_none() && starts_sql_statement(&lexemes, text, idx, &lower) {
+                let at_stmt_start = matches!(prev.as_deref(), None | Some(";"));
+
+                if at_stmt_start && starts_sql_statement(&lexemes, text, idx, &lower) {
                     in_sql = true;
                     continue;
                 }
@@ -1036,7 +1038,7 @@ pub fn folding(text: &str) -> Vec<Fold> {
                 }
 
                 match lower.as_str() {
-                    "forward" if prev.is_none() => {
+                    "forward" if at_stmt_start => {
                         let key = if next.as_deref() == Some("prototypes") {
                             in_prototypes = true;
                             "prototypes"
@@ -1045,7 +1047,7 @@ pub fn folding(text: &str) -> Vec<Fold> {
                         };
                         stack.push((key, start_line));
                     }
-                    "type" if matches!(prev.as_deref(), None | Some("global")) => {
+                    "type" if matches!(prev.as_deref(), None | Some(";") | Some("global")) => {
                         let key = match next.as_deref() {
                             Some("variables") => "variables",
                             Some("prototypes") => {
@@ -1074,7 +1076,7 @@ pub fn folding(text: &str) -> Vec<Fold> {
                             && !in_type_body
                             && matches!(
                                 prev.as_deref(),
-                                None | Some("public") | Some("private") | Some("protected") | Some("global")
+                                None | Some(";") | Some("public") | Some("private") | Some("protected") | Some("global")
                             ) =>
                     {
                         stack.push(("function", start_line));
@@ -1084,31 +1086,31 @@ pub fn folding(text: &str) -> Vec<Fold> {
                             && !in_type_body
                             && matches!(
                                 prev.as_deref(),
-                                None | Some("public") | Some("private") | Some("protected") | Some("global")
+                                None | Some(";") | Some("public") | Some("private") | Some("protected") | Some("global")
                             ) =>
                     {
                         stack.push(("subroutine", start_line));
                     }
-                    "event" if !in_prototypes && !in_type_body && prev.is_none() => {
+                    "event" if !in_prototypes && !in_type_body && at_stmt_start => {
                         stack.push(("event", start_line));
                     }
-                    "on" if !in_prototypes && !in_type_body && prev.is_none() => {
+                    "on" if !in_prototypes && !in_type_body && at_stmt_start => {
                         stack.push(("on", start_line));
                     }
-                    "choose" if prev.is_none() && next.as_deref() == Some("case") => {
+                    "choose" if at_stmt_start && next.as_deref() == Some("case") => {
                         stack.push(("choose", start_line));
                     }
-                    "if" if matches!(prev.as_deref(), None | Some(";")) => {
+                    "if" if at_stmt_start => {
                         // Only fold multi-line `if ... then` (where nothing follows `then` on the same line)
                         if is_multiline_if(&lexemes, text, idx) {
                             stack.push(("if", start_line));
                         }
                     }
-                    "do" if prev.is_none() => stack.push(("do", start_line)),
-                    "loop" if prev.is_none() => pop_fold(&mut stack, &mut folds, "do", start_line),
-                    "for" if prev.is_none() => stack.push(("for", start_line)),
-                    "next" if prev.is_none() => pop_fold(&mut stack, &mut folds, "for", start_line),
-                    "try" if prev.is_none() => stack.push(("try", start_line)),
+                    "do" if at_stmt_start => stack.push(("do", start_line)),
+                    "loop" if at_stmt_start => pop_fold(&mut stack, &mut folds, "do", start_line),
+                    "for" if at_stmt_start => stack.push(("for", start_line)),
+                    "next" if at_stmt_start => pop_fold(&mut stack, &mut folds, "for", start_line),
+                    "try" if at_stmt_start => stack.push(("try", start_line)),
                     _ => {}
                 }
             }

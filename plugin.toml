@@ -1,6 +1,6 @@
 id = "powerbuilder"
 name = "PowerBuilder"
-version = "0.3.6"
+version = "0.3.7"
 description = "PowerBuilder support (PowerScript & DataWindow): file detection, syntax highlighting, structure view, and code folding."
 authors = ["OpenIDEA PowerBuilder Plugin contributors"]
 license = "MIT"

@@ -543,4 +543,33 @@ end event
         assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
         assert!(powerscript::outline(src).is_empty());
     }
+
+    #[test]
+    fn choose_case_after_semicolon_on_event_line() {
+        let src = r#"event dw_detail::clicked;call super::clicked;choose case dwo.name
+	case "style"
+		IF ib_style_dropdwon = TRUE THEN
+			f_add_new ( "style", dw_detail )
+		END IF
+
+	case "color"
+		IF ib_style_dropdwon = TRUE THEN
+			//f_add_new ( "color", dw_detail)
+			this.event ue_style_color(row)
+		END IF
+
+	case "b_spc"
+		this.event ue_check_style_price()
+end choose
+end event
+"#;
+        let doc = Document {
+            path: "/project/w_click.srw".into(),
+            language: "powerscript".into(),
+            version: 1,
+            text: src.into(),
+        };
+        let diags = lsp::diagnostics(&doc);
+        assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
+    }
 }

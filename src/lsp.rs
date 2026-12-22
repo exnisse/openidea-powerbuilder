@@ -201,7 +201,9 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                 let prev = prev_on_line(&lexemes, idx).map(|p| lexemes[p].text(src).to_ascii_lowercase());
                 let next = next_sig(&lexemes, idx + 1).map(|n| lexemes[n].text(src).to_ascii_lowercase());
 
-                if prev.is_none() && starts_sql_statement(&lexemes, src, idx, &lower) {
+                let at_stmt_start = matches!(prev.as_deref(), None | Some(";"));
+
+                if at_stmt_start && starts_sql_statement(&lexemes, src, idx, &lower) {
                     in_sql = true;
                     continue;
                 }
@@ -237,7 +239,7 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                 }
 
                 match lower.as_str() {
-                    "forward" if prev.is_none() => {
+                    "forward" if at_stmt_start => {
                         if next.as_deref() == Some("prototypes") {
                             in_prototypes = true;
                             stack.push(("prototypes", "forward prototypes", lx.start, lx.end));
@@ -245,7 +247,7 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                             stack.push(("forward", "forward", lx.start, lx.end));
                         }
                     }
-                    "type" if matches!(prev.as_deref(), None | Some("global")) => match next.as_deref() {
+                    "type" if matches!(prev.as_deref(), None | Some(";") | Some("global")) => match next.as_deref() {
                         Some("variables") => stack.push(("variables", "type variables", lx.start, lx.end)),
                         Some("prototypes") => {
                             in_prototypes = true;
@@ -268,7 +270,7 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                             && !in_type_body
                             && matches!(
                                 prev.as_deref(),
-                                None | Some("public") | Some("private") | Some("protected") | Some("global")
+                                None | Some(";") | Some("public") | Some("private") | Some("protected") | Some("global")
                             )
                             && !is_library_prototype(&lexemes, src, idx) =>
                     {
@@ -279,35 +281,33 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                             && !in_type_body
                             && matches!(
                                 prev.as_deref(),
-                                None | Some("public") | Some("private") | Some("protected") | Some("global")
+                                None | Some(";") | Some("public") | Some("private") | Some("protected") | Some("global")
                             )
                             && !is_library_prototype(&lexemes, src, idx) =>
                     {
                         stack.push(("subroutine", "subroutine", lx.start, lx.end));
                     }
-                    "event" if !in_prototypes && !in_type_body && prev.is_none() => {
+                    "event" if !in_prototypes && !in_type_body && at_stmt_start => {
                         stack.push(("event", "event", lx.start, lx.end));
                     }
-                    "on" if !in_prototypes && !in_type_body && prev.is_none() => {
+                    "on" if !in_prototypes && !in_type_body && at_stmt_start => {
                         stack.push(("on", "on", lx.start, lx.end));
                     }
-                    "choose" if prev.is_none() && next.as_deref() == Some("case") => {
+                    "choose" if at_stmt_start && next.as_deref() == Some("case") => {
                         stack.push(("choose", "choose case", lx.start, lx.end));
                     }
-                    "if" if matches!(prev.as_deref(), None | Some(";"))
-                        && is_multiline_if(&lexemes, src, idx) =>
-                    {
+                    "if" if at_stmt_start && is_multiline_if(&lexemes, src, idx) => {
                         stack.push(("if", "if", lx.start, lx.end));
                     }
-                    "do" if prev.is_none() => stack.push(("do", "do", lx.start, lx.end)),
-                    "loop" if prev.is_none() => {
+                    "do" if at_stmt_start => stack.push(("do", "do", lx.start, lx.end)),
+                    "loop" if at_stmt_start => {
                         match_close(&mut stack, &mut diags, &lines, src, "do", "loop", lx.start, lx.end);
                     }
-                    "for" if prev.is_none() => stack.push(("for", "for", lx.start, lx.end)),
-                    "next" if prev.is_none() => {
+                    "for" if at_stmt_start => stack.push(("for", "for", lx.start, lx.end)),
+                    "next" if at_stmt_start => {
                         match_close(&mut stack, &mut diags, &lines, src, "for", "next", lx.start, lx.end);
                     }
-                    "try" if prev.is_none() => stack.push(("try", "try", lx.start, lx.end)),
+                    "try" if at_stmt_start => stack.push(("try", "try", lx.start, lx.end)),
                     _ => {}
                 }
             }
