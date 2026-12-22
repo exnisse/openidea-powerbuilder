@@ -521,4 +521,26 @@ end event
         let ev = symbols.iter().find(|s| s.name == "rowfocuschanged").expect("event rowfocuschanged");
         assert_eq!(ev.detail.as_deref(), Some("dw_detail"));
     }
+
+    #[test]
+    fn embedded_sql_on_keyword_does_not_open_on_block() {
+        let src = r#"SELECT Count(*) INTO :li_count
+	FROM NVLT_STYLECOLOR
+			INNER JOIN NVLT_STYLECOLOR_REF
+			ON NVLT_STYLECOLOR.style = NVLT_STYLECOLOR_REF.style AND
+				NVLT_STYLECOLOR.color = NVLT_STYLECOLOR_REF.color
+	WHERE NVLT_STYLECOLOR.style = :ls_pp_style AND
+			NVLT_STYLECOLOR.color = :ls_pp_color AND
+			Isnull(NVLT_STYLECOLOR_REF.prepack_yn, '') <> 'Y';
+"#;
+        let doc = Document {
+            path: "/project/n_sql.sru".into(),
+            language: "powerscript".into(),
+            version: 1,
+            text: src.into(),
+        };
+        let diags = lsp::diagnostics(&doc);
+        assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
+        assert!(powerscript::outline(src).is_empty());
+    }
 }

@@ -685,6 +685,35 @@ pub fn highlights(text: &str) -> Vec<Token> {
     out
 }
 
+pub(crate) fn starts_sql_statement(lexemes: &[Lexeme], text: &str, idx: usize, lower: &str) -> bool {
+    let is_sql_kw = matches!(
+        lower,
+        "select"
+            | "selectblob"
+            | "insert"
+            | "update"
+            | "updateblob"
+            | "delete"
+            | "declare"
+            | "describe"
+            | "execute"
+            | "fetch"
+            | "prepare"
+            | "commit"
+            | "rollback"
+            | "connect"
+            | "disconnect"
+    );
+    if !is_sql_kw {
+        return false;
+    }
+    // Exclude method calls or property accesses (e.g. `update()`, `delete.x`).
+    !matches!(
+        next_sig(lexemes, idx + 1).map(|n| lexemes[n].text(text)),
+        Some("(") | Some(".") | Some("=")
+    )
+}
+
 pub fn outline(text: &str) -> Vec<Symbol> {
     let lexemes = lex(text);
     let mut symbols = Vec::new();
@@ -692,14 +721,27 @@ pub fn outline(text: &str) -> Vec<Symbol> {
     let mut in_forward = false;
     let mut in_prototypes = false;
     let mut in_type_body = false;
+    let mut in_sql = false;
 
     for (idx, lx) in lexemes.iter().enumerate() {
+        if lx.kind == Kind::Punct && lx.text(text) == ";" {
+            in_sql = false;
+            continue;
+        }
         if lx.kind != Kind::Ident {
             continue;
         }
         let lower = lx.text(text).to_ascii_lowercase();
         let prev_line = prev_on_line(&lexemes, idx).map(|p| lexemes[p].text(text).to_ascii_lowercase());
         let next_lower = next_sig(&lexemes, idx + 1).map(|n| lexemes[n].text(text).to_ascii_lowercase());
+
+        if in_sql {
+            continue;
+        }
+        if prev_line.is_none() && starts_sql_statement(&lexemes, text, idx, &lower) {
+            in_sql = true;
+            continue;
+        }
 
         // Track block sections to skip forward declarations and prototypes
         if lower == "end" {
@@ -920,10 +962,14 @@ pub fn folding(text: &str) -> Vec<Fold> {
     let mut stack: Vec<(&'static str, u32)> = Vec::new();
     let mut in_prototypes = false;
     let mut in_type_body = false;
+    let mut in_sql = false;
 
     for (idx, lx) in lexemes.iter().enumerate() {
         let start_line = line_of(&line_starts, lx.start);
         match lx.kind {
+            Kind::Punct if lx.text(text) == ";" => {
+                in_sql = false;
+            }
             Kind::Comment | Kind::DocComment | Kind::BinaryData => {
                 let end_line = line_of(&line_starts, lx.end.saturating_sub(1));
                 if end_line > start_line {
@@ -947,9 +993,17 @@ pub fn folding(text: &str) -> Vec<Fold> {
                 }
             }
             Kind::Ident => {
+                if in_sql {
+                    continue;
+                }
                 let lower = lx.text(text).to_ascii_lowercase();
                 let prev = prev_on_line(&lexemes, idx).map(|p| lexemes[p].text(text).to_ascii_lowercase());
                 let next = next_sig(&lexemes, idx + 1).map(|n| lexemes[n].text(text).to_ascii_lowercase());
+
+                if prev.is_none() && starts_sql_statement(&lexemes, text, idx, &lower) {
+                    in_sql = true;
+                    continue;
+                }
 
                 // Close blocks on `end <kind>`
                 if lower == "end" {

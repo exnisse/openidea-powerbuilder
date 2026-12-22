@@ -7,7 +7,7 @@
 
 use crate::powerscript::{
     self, Kind, Lexeme, LineIndex, KEYWORDS, PRIMITIVE_TYPES, is_keyword, is_multiline_if,
-    is_primitive_type, next_sig, outline, prev_on_line,
+    is_primitive_type, next_sig, outline, prev_on_line, starts_sql_statement,
 };
 use openidea_plugin::hover::Hover;
 use openidea_plugin::providers::{CompletionItem, CompletionKind, Document};
@@ -157,9 +157,13 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
     let mut stack: Vec<(&'static str, &'static str, usize, usize)> = Vec::new();
     let mut in_prototypes = false;
     let mut in_type_body = false;
+    let mut in_sql = false;
 
     for (idx, lx) in lexemes.iter().enumerate() {
         match lx.kind {
+            Kind::Punct if lx.text(src) == ";" => {
+                in_sql = false;
+            }
             Kind::Comment | Kind::DocComment => {
                 let s = lx.text(src);
                 if s.starts_with("/*") && !s.ends_with("*/") {
@@ -190,9 +194,17 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                 }
             }
             Kind::Ident => {
+                if in_sql {
+                    continue;
+                }
                 let lower = lx.text(src).to_ascii_lowercase();
                 let prev = prev_on_line(&lexemes, idx).map(|p| lexemes[p].text(src).to_ascii_lowercase());
                 let next = next_sig(&lexemes, idx + 1).map(|n| lexemes[n].text(src).to_ascii_lowercase());
+
+                if prev.is_none() && starts_sql_statement(&lexemes, src, idx, &lower) {
+                    in_sql = true;
+                    continue;
+                }
 
                 if lower == "end" {
                     let close_end = next_sig(&lexemes, idx + 1).map_or(lx.end, |n| lexemes[n].end);
