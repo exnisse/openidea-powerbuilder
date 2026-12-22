@@ -823,7 +823,7 @@ pub fn outline(text: &str) -> Vec<Symbol> {
                 });
             }
         } else if lower == "event" {
-            // `event [type <ret>] <name>`
+            // `event [type <ret>] [<control>::]<name>`
             let Some(mut cur) = next_sig(&lexemes, idx + 1) else {
                 continue;
             };
@@ -837,6 +837,18 @@ pub fn outline(text: &str) -> Vec<Symbol> {
                     continue;
                 };
                 cur = name_idx;
+            }
+            if let Some(sep_idx) = next_sig(&lexemes, cur + 1)
+                && lexemes[sep_idx].text(text) == "::"
+                && let Some(ev_idx) = next_sig(&lexemes, sep_idx + 1)
+                && lexemes[ev_idx].kind == Kind::Ident
+            {
+                let ctrl = lexemes[cur].text(text);
+                detail = Some(match detail {
+                    Some(ret) => format!("{ctrl} ({ret})"),
+                    None => ctrl.to_string(),
+                });
+                cur = ev_idx;
             }
             if lexemes[cur].kind == Kind::Ident && !is_keyword(&lexemes[cur].text(text).to_ascii_lowercase()) {
                 let name_lx = lexemes[cur];
@@ -987,8 +999,15 @@ pub fn folding(text: &str) -> Vec<Fold> {
                                 "prototypes"
                             }
                             _ => {
-                                in_type_body = true;
-                                "type"
+                                if next_sig(&lexemes, idx + 1)
+                                    .and_then(|n| next_sig(&lexemes, n + 1))
+                                    .is_some_and(|f| lexemes[f].text(text).eq_ignore_ascii_case("from"))
+                                {
+                                    in_type_body = true;
+                                    "type"
+                                } else {
+                                    continue;
+                                }
                             }
                         };
                         stack.push((key, start_line));

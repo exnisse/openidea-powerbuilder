@@ -496,4 +496,29 @@ end if
         let diags = lsp::diagnostics(&doc);
         assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
     }
+
+    #[test]
+    fn event_same_line_body_and_type_assignment() {
+        let src = r#"public function integer of_check ();
+    select col into :ls_x from tbl where
+    type = 'A';
+    return 1
+end function
+
+event dw_detail::rowfocuschanged;call super::rowfocuschanged;//this.dynamic event ue_style_color()
+end event
+"#;
+        let doc = Document {
+            path: "/project/w_detail.srw".into(),
+            language: "powerscript".into(),
+            version: 1,
+            text: src.into(),
+        };
+        let diags = lsp::diagnostics(&doc);
+        assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
+
+        let symbols = powerscript::outline(src);
+        let ev = symbols.iter().find(|s| s.name == "rowfocuschanged").expect("event rowfocuschanged");
+        assert_eq!(ev.detail.as_deref(), Some("dw_detail"));
+    }
 }

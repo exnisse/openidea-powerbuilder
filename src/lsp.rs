@@ -240,8 +240,12 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                             stack.push(("prototypes", "type prototypes", lx.start, lx.end));
                         }
                         _ => {
-                            in_type_body = true;
-                            stack.push(("type", "type", lx.start, lx.end));
+                            // Only treat `type <Name> from <Ancestor>` as a type block
+                            // (avoids getting stuck on SQL/variable assignments like `type = 'A'`).
+                            if is_type_from_decl(&lexemes, src, idx) {
+                                in_type_body = true;
+                                stack.push(("type", "type", lx.start, lx.end));
+                            }
                         }
                     },
                     "variables" if matches!(prev.as_deref(), Some("global") | Some("shared")) => {
@@ -310,6 +314,17 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
     }
 
     diags
+}
+
+fn is_type_from_decl(lexemes: &[Lexeme], src: &str, idx: usize) -> bool {
+    if let Some(name_idx) = next_sig(lexemes, idx + 1)
+        && let Some(from_idx) = next_sig(lexemes, name_idx + 1)
+    {
+        lexemes[name_idx].kind == Kind::Ident
+            && lexemes[from_idx].text(src).eq_ignore_ascii_case("from")
+    } else {
+        false
+    }
 }
 
 fn is_library_prototype(lexemes: &[Lexeme], src: &str, idx: usize) -> bool {

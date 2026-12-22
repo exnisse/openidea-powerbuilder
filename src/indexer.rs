@@ -83,7 +83,12 @@ pub fn index(doc: &Document) -> Edges {
             in_prototypes = true;
             continue;
         }
-        if lower == "type" && next_lower.as_deref() != Some("variables") {
+        if lower == "type"
+            && next_lower.as_deref() != Some("variables")
+            && next_sig(&lexemes, idx + 1)
+                .and_then(|n| next_sig(&lexemes, n + 1))
+                .is_some_and(|f| lexemes[f].text(src).eq_ignore_ascii_case("from"))
+        {
             in_type_body = true;
         }
         if in_forward || in_prototypes {
