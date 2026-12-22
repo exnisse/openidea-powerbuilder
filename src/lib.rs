@@ -572,4 +572,20 @@ end event
         let diags = lsp::diagnostics(&doc);
         assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
     }
+
+    #[test]
+    fn event_invocation_inside_event_body() {
+        let src = r#"event clicked;dw_list.DataObject = 'r_inv_log'
+Event ue_preretrieve()
+end event
+"#;
+        let doc = Document {
+            path: "/project/w_ev.srw".into(),
+            language: "powerscript".into(),
+            version: 1,
+            text: src.into(),
+        };
+        let diags = lsp::diagnostics(&doc);
+        assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
+    }
 }

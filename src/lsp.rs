@@ -287,10 +287,19 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                     {
                         stack.push(("subroutine", "subroutine", lx.start, lx.end));
                     }
-                    "event" if !in_prototypes && !in_type_body && at_stmt_start => {
+                    "event"
+                        if !in_prototypes
+                            && !in_type_body
+                            && at_stmt_start
+                            && !stack.iter().any(|(k, ..)| matches!(*k, "function" | "subroutine" | "event" | "on")) =>
+                    {
                         stack.push(("event", "event", lx.start, lx.end));
                     }
-                    "on" if !in_prototypes && !in_type_body && at_stmt_start => {
+                    "on" if !in_prototypes
+                        && !in_type_body
+                        && at_stmt_start
+                        && !stack.iter().any(|(k, ..)| matches!(*k, "function" | "subroutine" | "event" | "on")) =>
+                    {
                         stack.push(("on", "on", lx.start, lx.end));
                     }
                     "choose" if at_stmt_start && next.as_deref() == Some("case") => {

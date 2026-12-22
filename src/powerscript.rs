@@ -1091,10 +1091,19 @@ pub fn folding(text: &str) -> Vec<Fold> {
                     {
                         stack.push(("subroutine", start_line));
                     }
-                    "event" if !in_prototypes && !in_type_body && at_stmt_start => {
+                    "event"
+                        if !in_prototypes
+                            && !in_type_body
+                            && at_stmt_start
+                            && !stack.iter().any(|(k, _)| matches!(*k, "function" | "subroutine" | "event" | "on")) =>
+                    {
                         stack.push(("event", start_line));
                     }
-                    "on" if !in_prototypes && !in_type_body && at_stmt_start => {
+                    "on" if !in_prototypes
+                        && !in_type_body
+                        && at_stmt_start
+                        && !stack.iter().any(|(k, _)| matches!(*k, "function" | "subroutine" | "event" | "on")) =>
+                    {
                         stack.push(("on", start_line));
                     }
                     "choose" if at_stmt_start && next.as_deref() == Some("case") => {
