@@ -13,21 +13,17 @@
 //! Every anchor range covers **exactly** the identifier name in 0-based
 //! UTF-16 columns, as required by OpenIDEA's Rename & Find Usages contract.
 
-use crate::powerscript::{self, Kind, is_keyword, is_primitive_type, next_sig, prev_on_line};
+use crate::powerscript::{self, Kind, LineIndex, is_keyword, is_primitive_type, next_sig, prev_on_line};
 use openidea_plugin::indexing::{Alias, Anchor, Document, Edges};
 use openidea_plugin::syntax::SymbolKind;
-use openidea_plugin::{Range, text};
 use std::collections::HashSet;
 
 const MAX_ANCHORS: usize = 4096;
 const MAX_ALIASES: usize = 256;
 
-fn byte_range_to_lsp(src: &str, start: usize, end: usize) -> Range {
-    Range::new(text::position(src, start), text::position(src, end))
-}
-
 pub fn index(doc: &Document) -> Edges {
     let src = &doc.text;
+    let lines = LineIndex::new(src);
     let lexemes = powerscript::lex(src);
     let symbols = powerscript::outline(src);
 
@@ -42,7 +38,7 @@ pub fn index(doc: &Document) -> Edges {
             SymbolKind::Function | SymbolKind::Method | SymbolKind::Event => format!("sym#{lower}"),
             _ => continue,
         };
-        let range = byte_range_to_lsp(src, sym.name_range.start, sym.name_range.end);
+        let range = lines.range(src, sym.name_range.start, sym.name_range.end);
         def_spans.insert((sym.name_range.start, sym.name_range.end));
         edges.definitions.push(Anchor { key, range });
     }
@@ -70,7 +66,7 @@ pub fn index(doc: &Document) -> Edges {
             let parent_key = format!("type#{lower}");
             edges.references.push(Anchor {
                 key: parent_key,
-                range: byte_range_to_lsp(src, lx.start, lx.end),
+                range: lines.range(src, lx.start, lx.end),
             });
             // Find the enclosing `type <Child> from` on the same line
             if let Some(from_idx) = prev_on_line(&lexemes, idx)
@@ -92,7 +88,7 @@ pub fn index(doc: &Document) -> Edges {
         if prev.as_deref() == Some("create") {
             edges.references.push(Anchor {
                 key: format!("type#{lower}"),
-                range: byte_range_to_lsp(src, lx.start, lx.end),
+                range: lines.range(src, lx.start, lx.end),
             });
             continue;
         }
@@ -101,7 +97,7 @@ pub fn index(doc: &Document) -> Edges {
         if next == Some("(") || prev.as_deref() == Some("::") {
             edges.references.push(Anchor {
                 key: format!("sym#{lower}"),
-                range: byte_range_to_lsp(src, lx.start, lx.end),
+                range: lines.range(src, lx.start, lx.end),
             });
             continue;
         }
@@ -131,7 +127,7 @@ pub fn index(doc: &Document) -> Edges {
             {
                 edges.references.push(Anchor {
                     key: format!("type#{lower}"),
-                    range: byte_range_to_lsp(src, lx.start, lx.end),
+                    range: lines.range(src, lx.start, lx.end),
                 });
             }
         }

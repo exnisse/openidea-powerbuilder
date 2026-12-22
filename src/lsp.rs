@@ -6,8 +6,8 @@
 //! - Completion (document symbols, PowerScript keywords, primitive types, built-ins, snippets)
 
 use crate::powerscript::{
-    self, Kind, Lexeme, KEYWORDS, PRIMITIVE_TYPES, is_keyword, is_multiline_if, is_primitive_type,
-    next_sig, outline, prev_on_line,
+    self, Kind, Lexeme, LineIndex, KEYWORDS, PRIMITIVE_TYPES, is_keyword, is_multiline_if,
+    is_primitive_type, next_sig, outline, prev_on_line,
 };
 use openidea_plugin::hover::Hover;
 use openidea_plugin::providers::{CompletionItem, CompletionKind, Document};
@@ -151,6 +151,7 @@ fn collect_var_decls(src: &str, lexemes: &[Lexeme]) -> Vec<VarDecl> {
 
 pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
     let src = &doc.text;
+    let lines = LineIndex::new(src);
     let lexemes = powerscript::lex(src);
     let mut diags = Vec::new();
     let mut stack: Vec<(&'static str, &'static str, usize, usize)> = Vec::new();
@@ -161,7 +162,7 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                 let s = lx.text(src);
                 if s.starts_with("/*") && !s.ends_with("*/") {
                     diags.push(Diagnostic::new(
-                        byte_range_to_lsp(src, lx.start, (lx.start + 2).min(src.len())),
+                        lines.range(src, lx.start, (lx.start + 2).min(src.len())),
                         Severity::Error,
                         "Unterminated block comment (`/*` without matching `*/`)",
                     ));
@@ -172,7 +173,7 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                 let quote = s.as_bytes().first().copied().unwrap_or(b'"');
                 if s.len() < 2 || s.as_bytes().last().copied() != Some(quote) {
                     diags.push(Diagnostic::new(
-                        byte_range_to_lsp(src, lx.start, lx.end),
+                        lines.range(src, lx.start, lx.end),
                         Severity::Error,
                         "Unterminated string literal",
                     ));
@@ -183,7 +184,7 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                 if dir.ends_with("if") {
                     stack.push(("directive", "#if", lx.start, lx.end));
                 } else if dir.ends_with("end") {
-                    match_close(&mut stack, &mut diags, src, "directive", "#end if", lx.start, lx.end);
+                    match_close(&mut stack, &mut diags, &lines, src, "directive", "#end if", lx.start, lx.end);
                 }
             }
             Kind::Ident => {
@@ -194,18 +195,18 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                 if lower == "end" {
                     let close_end = next_sig(&lexemes, idx + 1).map_or(lx.end, |n| lexemes[n].end);
                     match next.as_deref() {
-                        Some("forward") => match_close(&mut stack, &mut diags, src, "forward", "end forward", lx.start, close_end),
-                        Some("type") => match_close(&mut stack, &mut diags, src, "type", "end type", lx.start, close_end),
-                        Some("variables") => match_close(&mut stack, &mut diags, src, "variables", "end variables", lx.start, close_end),
-                        Some("prototypes") => match_close(&mut stack, &mut diags, src, "prototypes", "end prototypes", lx.start, close_end),
-                        Some("function") => match_close(&mut stack, &mut diags, src, "function", "end function", lx.start, close_end),
-                        Some("subroutine") => match_close(&mut stack, &mut diags, src, "subroutine", "end subroutine", lx.start, close_end),
-                        Some("event") => match_close(&mut stack, &mut diags, src, "event", "end event", lx.start, close_end),
-                        Some("on") => match_close(&mut stack, &mut diags, src, "on", "end on", lx.start, close_end),
-                        Some("if") => match_close(&mut stack, &mut diags, src, "if", "end if", lx.start, close_end),
-                        Some("choose") => match_close(&mut stack, &mut diags, src, "choose", "end choose", lx.start, close_end),
-                        Some("for") => match_close(&mut stack, &mut diags, src, "for", "end for", lx.start, close_end),
-                        Some("try") => match_close(&mut stack, &mut diags, src, "try", "end try", lx.start, close_end),
+                        Some("forward") => match_close(&mut stack, &mut diags, &lines, src, "forward", "end forward", lx.start, close_end),
+                        Some("type") => match_close(&mut stack, &mut diags, &lines, src, "type", "end type", lx.start, close_end),
+                        Some("variables") => match_close(&mut stack, &mut diags, &lines, src, "variables", "end variables", lx.start, close_end),
+                        Some("prototypes") => match_close(&mut stack, &mut diags, &lines, src, "prototypes", "end prototypes", lx.start, close_end),
+                        Some("function") => match_close(&mut stack, &mut diags, &lines, src, "function", "end function", lx.start, close_end),
+                        Some("subroutine") => match_close(&mut stack, &mut diags, &lines, src, "subroutine", "end subroutine", lx.start, close_end),
+                        Some("event") => match_close(&mut stack, &mut diags, &lines, src, "event", "end event", lx.start, close_end),
+                        Some("on") => match_close(&mut stack, &mut diags, &lines, src, "on", "end on", lx.start, close_end),
+                        Some("if") => match_close(&mut stack, &mut diags, &lines, src, "if", "end if", lx.start, close_end),
+                        Some("choose") => match_close(&mut stack, &mut diags, &lines, src, "choose", "end choose", lx.start, close_end),
+                        Some("for") => match_close(&mut stack, &mut diags, &lines, src, "for", "end for", lx.start, close_end),
+                        Some("try") => match_close(&mut stack, &mut diags, &lines, src, "try", "end try", lx.start, close_end),
                         _ => {}
                     }
                     continue;
@@ -257,11 +258,11 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                     }
                     "do" if prev.is_none() => stack.push(("do", "do", lx.start, lx.end)),
                     "loop" if prev.is_none() => {
-                        match_close(&mut stack, &mut diags, src, "do", "loop", lx.start, lx.end);
+                        match_close(&mut stack, &mut diags, &lines, src, "do", "loop", lx.start, lx.end);
                     }
                     "for" if prev.is_none() => stack.push(("for", "for", lx.start, lx.end)),
                     "next" if prev.is_none() => {
-                        match_close(&mut stack, &mut diags, src, "for", "next", lx.start, lx.end);
+                        match_close(&mut stack, &mut diags, &lines, src, "for", "next", lx.start, lx.end);
                     }
                     "try" if prev.is_none() => stack.push(("try", "try", lx.start, lx.end)),
                     _ => {}
@@ -273,7 +274,7 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
 
     for (_, label, start, end) in stack {
         let mut d = Diagnostic::new(
-            byte_range_to_lsp(src, start, end),
+            lines.range(src, start, end),
             Severity::Error,
             format!("Unclosed `{label}` block"),
         );
@@ -298,6 +299,7 @@ fn is_library_prototype(lexemes: &[Lexeme], src: &str, idx: usize) -> bool {
 fn match_close(
     stack: &mut Vec<(&'static str, &'static str, usize, usize)>,
     diags: &mut Vec<Diagnostic>,
+    lines: &LineIndex,
     src: &str,
     key: &str,
     label: &str,
@@ -308,7 +310,7 @@ fn match_close(
         stack.remove(pos);
     } else {
         let mut d = Diagnostic::new(
-            byte_range_to_lsp(src, start, end),
+            lines.range(src, start, end),
             Severity::Error,
             format!("Unmatched `{label}`"),
         );

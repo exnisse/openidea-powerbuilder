@@ -1,6 +1,46 @@
 //! PowerScript lexer, syntax highlighter, structure outline, and folder.
 
+use openidea_plugin::Position;
+use openidea_plugin::Range;
 use openidea_plugin::syntax::{Fold, FoldKind, Highlight, Symbol, SymbolKind, Token};
+
+/// Fast O(N) build / O(log L) lookup UTF-16 position converter.
+/// Replaces `openidea_plugin::text::position`, which scans from byte 0 on every call.
+pub(crate) struct LineIndex {
+    line_starts: Vec<usize>,
+}
+
+impl LineIndex {
+    pub(crate) fn new(src: &str) -> Self {
+        let mut line_starts = vec![0usize];
+        for (i, b) in src.bytes().enumerate() {
+            if b == b'\n' {
+                line_starts.push(i + 1);
+            }
+        }
+        Self { line_starts }
+    }
+
+    pub(crate) fn position(&self, src: &str, byte_offset: usize) -> Position {
+        let at = byte_offset.min(src.len());
+        let line_idx = match self.line_starts.binary_search(&at) {
+            Ok(i) => i,
+            Err(i) => i.saturating_sub(1),
+        };
+        let line_start = self.line_starts[line_idx];
+        let slice = &src[line_start..at];
+        let character = if slice.is_ascii() {
+            slice.len() as u32
+        } else {
+            slice.chars().map(|c| c.len_utf16() as u32).sum()
+        };
+        Position::new(line_idx as u32, character)
+    }
+
+    pub(crate) fn range(&self, src: &str, start: usize, end: usize) -> Range {
+        Range::new(self.position(src, start), self.position(src, end))
+    }
+}
 
 const BINARY_START: &str = "Start of PowerBuilder Binary Data Section : Do NOT Edit";
 const BINARY_END: &str = "End of PowerBuilder Binary Data Section : No Source Expected After This Point";
@@ -48,6 +88,7 @@ fn is_ident_char(b: u8) -> bool {
 }
 
 pub(crate) const KEYWORDS: &[&str] = &[
+    "_debug",
     "alias",
     "and",
     "as",
@@ -163,7 +204,6 @@ pub(crate) const KEYWORDS: &[&str] = &[
     "while",
     "with",
     "within",
-    "_debug",
 ];
 
 pub(crate) const PRIMITIVE_TYPES: &[&str] = &[
@@ -194,11 +234,11 @@ pub(crate) const PRIMITIVE_TYPES: &[&str] = &[
 ];
 
 pub(crate) fn is_keyword(lower: &str) -> bool {
-    KEYWORDS.contains(&lower)
+    KEYWORDS.binary_search(&lower).is_ok()
 }
 
 pub(crate) fn is_primitive_type(lower: &str) -> bool {
-    PRIMITIVE_TYPES.contains(&lower)
+    PRIMITIVE_TYPES.binary_search(&lower).is_ok()
 }
 
 fn is_atom(lower: &str) -> bool {

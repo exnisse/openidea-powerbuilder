@@ -370,4 +370,26 @@ end function
         let end = openidea_plugin::text::offset(caller_src, call_anchor.range.end).unwrap();
         assert_eq!(&caller_src[start..end], "of_process");
     }
+
+    #[test]
+    fn sorted_tables_and_large_file_stay_fast() {
+        assert!(powerscript::KEYWORDS.windows(2).all(|w| w[0] < w[1]), "KEYWORDS must be sorted");
+        assert!(
+            powerscript::PRIMITIVE_TYPES.windows(2).all(|w| w[0] < w[1]),
+            "PRIMITIVE_TYPES must be sorted"
+        );
+
+        let chunk = "public function integer of_fn (string as_x);\n    n_svc lnv_s\n    return len(as_x)\nend function\n";
+        let big = chunk.repeat(2000);
+        let doc = Document { path: "/project/big.sru".into(), language: "powerscript".into(), version: 1, text: big.clone() };
+        let idx_doc = IndexDocument { path: "/project/big.sru".into(), text: big.clone(), symbols: Vec::new() };
+
+        assert!(!powerscript::highlights(&big).is_empty());
+        assert_eq!(powerscript::outline(&big).len(), 2000);
+        assert_eq!(powerscript::folding(&big).len(), 2000);
+        assert!(lsp::diagnostics(&doc).is_empty());
+        let edges = indexer::index(&idx_doc);
+        assert_eq!(edges.definitions.len(), 2000);
+        assert_eq!(edges.references.len(), 4000);
+    }
 }
