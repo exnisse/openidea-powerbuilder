@@ -439,5 +439,16 @@ end event
         assert_eq!(edges.definitions.iter().filter(|d| d.key == "type#n_dup").count(), 1);
         assert_eq!(edges.definitions.iter().filter(|d| d.key == "sym#of_greet").count(), 1);
         assert_eq!(edges.definitions.iter().filter(|d| d.key == "sym#ue_save").count(), 1);
+
+        let diag_doc = Document { path: "/project/n_dup.sru".into(), language: "powerscript".into(), version: 1, text: src.into() };
+        assert!(lsp::diagnostics(&diag_doc).is_empty(), "prototype declarations must not report unclosed blocks");
+
+        let proto_only = Document {
+            path: "/project/f_change_nonascii_char.srf".into(),
+            language: "powerscript".into(),
+            version: 1,
+            text: "forward prototypes\nglobal function string f_change_nonascii_char (string as_text)\nend prototypes\n".into(),
+        };
+        assert!(lsp::diagnostics(&proto_only).is_empty(), "forward prototypes snippet must have no diagnostics");
     }
 }

@@ -155,6 +155,8 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
     let lexemes = powerscript::lex(src);
     let mut diags = Vec::new();
     let mut stack: Vec<(&'static str, &'static str, usize, usize)> = Vec::new();
+    let mut in_prototypes = false;
+    let mut in_type_body = false;
 
     for (idx, lx) in lexemes.iter().enumerate() {
         match lx.kind {
@@ -196,9 +198,15 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                     let close_end = next_sig(&lexemes, idx + 1).map_or(lx.end, |n| lexemes[n].end);
                     match next.as_deref() {
                         Some("forward") => match_close(&mut stack, &mut diags, &lines, src, "forward", "end forward", lx.start, close_end),
-                        Some("type") => match_close(&mut stack, &mut diags, &lines, src, "type", "end type", lx.start, close_end),
+                        Some("type") => {
+                            in_type_body = false;
+                            match_close(&mut stack, &mut diags, &lines, src, "type", "end type", lx.start, close_end);
+                        }
                         Some("variables") => match_close(&mut stack, &mut diags, &lines, src, "variables", "end variables", lx.start, close_end),
-                        Some("prototypes") => match_close(&mut stack, &mut diags, &lines, src, "prototypes", "end prototypes", lx.start, close_end),
+                        Some("prototypes") => {
+                            in_prototypes = false;
+                            match_close(&mut stack, &mut diags, &lines, src, "prototypes", "end prototypes", lx.start, close_end);
+                        }
                         Some("function") => match_close(&mut stack, &mut diags, &lines, src, "function", "end function", lx.start, close_end),
                         Some("subroutine") => match_close(&mut stack, &mut diags, &lines, src, "subroutine", "end subroutine", lx.start, close_end),
                         Some("event") => match_close(&mut stack, &mut diags, &lines, src, "event", "end event", lx.start, close_end),
@@ -219,6 +227,7 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                 match lower.as_str() {
                     "forward" if prev.is_none() => {
                         if next.as_deref() == Some("prototypes") {
+                            in_prototypes = true;
                             stack.push(("prototypes", "forward prototypes", lx.start, lx.end));
                         } else {
                             stack.push(("forward", "forward", lx.start, lx.end));
@@ -226,30 +235,46 @@ pub fn diagnostics(doc: &Document) -> Vec<Diagnostic> {
                     }
                     "type" if matches!(prev.as_deref(), None | Some("global")) => match next.as_deref() {
                         Some("variables") => stack.push(("variables", "type variables", lx.start, lx.end)),
-                        Some("prototypes") => stack.push(("prototypes", "type prototypes", lx.start, lx.end)),
-                        _ => stack.push(("type", "type", lx.start, lx.end)),
+                        Some("prototypes") => {
+                            in_prototypes = true;
+                            stack.push(("prototypes", "type prototypes", lx.start, lx.end));
+                        }
+                        _ => {
+                            in_type_body = true;
+                            stack.push(("type", "type", lx.start, lx.end));
+                        }
                     },
                     "variables" if matches!(prev.as_deref(), Some("global") | Some("shared")) => {
                         stack.push(("variables", "variables", lx.start, lx.end));
                     }
                     "function"
-                        if matches!(
-                            prev.as_deref(),
-                            None | Some("public") | Some("private") | Some("protected") | Some("global")
-                        ) && !is_library_prototype(&lexemes, src, idx) =>
+                        if !in_prototypes
+                            && !in_type_body
+                            && matches!(
+                                prev.as_deref(),
+                                None | Some("public") | Some("private") | Some("protected") | Some("global")
+                            )
+                            && !is_library_prototype(&lexemes, src, idx) =>
                     {
                         stack.push(("function", "function", lx.start, lx.end));
                     }
                     "subroutine"
-                        if matches!(
-                            prev.as_deref(),
-                            None | Some("public") | Some("private") | Some("protected") | Some("global")
-                        ) && !is_library_prototype(&lexemes, src, idx) =>
+                        if !in_prototypes
+                            && !in_type_body
+                            && matches!(
+                                prev.as_deref(),
+                                None | Some("public") | Some("private") | Some("protected") | Some("global")
+                            )
+                            && !is_library_prototype(&lexemes, src, idx) =>
                     {
                         stack.push(("subroutine", "subroutine", lx.start, lx.end));
                     }
-                    "event" if prev.is_none() => stack.push(("event", "event", lx.start, lx.end)),
-                    "on" if prev.is_none() => stack.push(("on", "on", lx.start, lx.end)),
+                    "event" if !in_prototypes && !in_type_body && prev.is_none() => {
+                        stack.push(("event", "event", lx.start, lx.end));
+                    }
+                    "on" if !in_prototypes && !in_type_body && prev.is_none() => {
+                        stack.push(("on", "on", lx.start, lx.end));
+                    }
                     "choose" if prev.is_none() && next.as_deref() == Some("case") => {
                         stack.push(("choose", "choose case", lx.start, lx.end));
                     }

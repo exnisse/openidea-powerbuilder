@@ -906,6 +906,8 @@ pub fn folding(text: &str) -> Vec<Fold> {
 
     let mut folds = Vec::new();
     let mut stack: Vec<(&'static str, u32)> = Vec::new();
+    let mut in_prototypes = false;
+    let mut in_type_body = false;
 
     for (idx, lx) in lexemes.iter().enumerate() {
         let start_line = line_of(&line_starts, lx.start);
@@ -941,9 +943,15 @@ pub fn folding(text: &str) -> Vec<Fold> {
                 if lower == "end" {
                     match next.as_deref() {
                         Some("forward") => pop_fold(&mut stack, &mut folds, "forward", start_line),
-                        Some("type") => pop_fold(&mut stack, &mut folds, "type", start_line),
+                        Some("type") => {
+                            in_type_body = false;
+                            pop_fold(&mut stack, &mut folds, "type", start_line);
+                        }
                         Some("variables") => pop_fold(&mut stack, &mut folds, "variables", start_line),
-                        Some("prototypes") => pop_fold(&mut stack, &mut folds, "prototypes", start_line),
+                        Some("prototypes") => {
+                            in_prototypes = false;
+                            pop_fold(&mut stack, &mut folds, "prototypes", start_line);
+                        }
                         Some("function") => pop_fold(&mut stack, &mut folds, "function", start_line),
                         Some("subroutine") => pop_fold(&mut stack, &mut folds, "subroutine", start_line),
                         Some("event") => pop_fold(&mut stack, &mut folds, "event", start_line),
@@ -964,6 +972,7 @@ pub fn folding(text: &str) -> Vec<Fold> {
                 match lower.as_str() {
                     "forward" if prev.is_none() => {
                         let key = if next.as_deref() == Some("prototypes") {
+                            in_prototypes = true;
                             "prototypes"
                         } else {
                             "forward"
@@ -973,8 +982,14 @@ pub fn folding(text: &str) -> Vec<Fold> {
                     "type" if matches!(prev.as_deref(), None | Some("global")) => {
                         let key = match next.as_deref() {
                             Some("variables") => "variables",
-                            Some("prototypes") => "prototypes",
-                            _ => "type",
+                            Some("prototypes") => {
+                                in_prototypes = true;
+                                "prototypes"
+                            }
+                            _ => {
+                                in_type_body = true;
+                                "type"
+                            }
                         };
                         stack.push((key, start_line));
                     }
@@ -982,23 +997,31 @@ pub fn folding(text: &str) -> Vec<Fold> {
                         stack.push(("variables", start_line));
                     }
                     "function"
-                        if matches!(
-                            prev.as_deref(),
-                            None | Some("public") | Some("private") | Some("protected") | Some("global")
-                        ) =>
+                        if !in_prototypes
+                            && !in_type_body
+                            && matches!(
+                                prev.as_deref(),
+                                None | Some("public") | Some("private") | Some("protected") | Some("global")
+                            ) =>
                     {
                         stack.push(("function", start_line));
                     }
                     "subroutine"
-                        if matches!(
-                            prev.as_deref(),
-                            None | Some("public") | Some("private") | Some("protected") | Some("global")
-                        ) =>
+                        if !in_prototypes
+                            && !in_type_body
+                            && matches!(
+                                prev.as_deref(),
+                                None | Some("public") | Some("private") | Some("protected") | Some("global")
+                            ) =>
                     {
                         stack.push(("subroutine", start_line));
                     }
-                    "event" if prev.is_none() => stack.push(("event", start_line)),
-                    "on" if prev.is_none() => stack.push(("on", start_line)),
+                    "event" if !in_prototypes && !in_type_body && prev.is_none() => {
+                        stack.push(("event", start_line));
+                    }
+                    "on" if !in_prototypes && !in_type_body && prev.is_none() => {
+                        stack.push(("on", start_line));
+                    }
                     "choose" if prev.is_none() && next.as_deref() == Some("case") => {
                         stack.push(("choose", start_line));
                     }
