@@ -689,24 +689,55 @@ pub fn outline(text: &str) -> Vec<Symbol> {
     let lexemes = lex(text);
     let mut symbols = Vec::new();
     let mut current_type: Option<usize> = None;
+    let mut in_forward = false;
+    let mut in_prototypes = false;
+    let mut in_type_body = false;
 
     for (idx, lx) in lexemes.iter().enumerate() {
         if lx.kind != Kind::Ident {
             continue;
         }
         let lower = lx.text(text).to_ascii_lowercase();
+        let prev_line = prev_on_line(&lexemes, idx).map(|p| lexemes[p].text(text).to_ascii_lowercase());
+        let next_lower = next_sig(&lexemes, idx + 1).map(|n| lexemes[n].text(text).to_ascii_lowercase());
 
-        // `type <Name> from <Ancestor>` (skip `type variables`, `type prototypes`, `end type`)
-        if lower == "type" {
-            let prev_lower = prev_sig(&lexemes, idx).map(|p| lexemes[p].text(text).to_ascii_lowercase());
-            if prev_lower.as_deref() == Some("end") {
-                continue;
+        // Track block sections to skip forward declarations and prototypes
+        if lower == "end" {
+            match next_lower.as_deref() {
+                Some("forward") => in_forward = false,
+                Some("prototypes") => in_prototypes = false,
+                Some("type") => in_type_body = false,
+                _ => {}
             }
+            continue;
+        }
+        if prev_line.as_deref() == Some("end") {
+            continue;
+        }
+        if lower == "forward" && prev_line.is_none() {
+            if next_lower.as_deref() == Some("prototypes") {
+                in_prototypes = true;
+            } else {
+                in_forward = true;
+            }
+            continue;
+        }
+        if lower == "type" && next_lower.as_deref() == Some("prototypes") {
+            in_prototypes = true;
+            continue;
+        }
+
+        // `type <Name> from <Ancestor>` (skip `forward` declarations, `type variables`, `type prototypes`)
+        if lower == "type" {
             if let Some(name_idx) = next_sig(&lexemes, idx + 1)
                 && let Some(from_idx) = next_sig(&lexemes, name_idx + 1)
                 && lexemes[name_idx].kind == Kind::Ident
                 && lexemes[from_idx].text(text).eq_ignore_ascii_case("from")
             {
+                in_type_body = true;
+                if in_forward {
+                    continue;
+                }
                 let name_lx = lexemes[name_idx];
                 let anc_idx = next_sig(&lexemes, from_idx + 1);
                 let ancestor = anc_idx.map(|a| lexemes[a].text(text).to_string());
@@ -733,13 +764,14 @@ pub fn outline(text: &str) -> Vec<Symbol> {
             continue;
         }
 
-        // Only match declaration keywords at start of line or after modifiers (public/private/protected/global)
-        let prev_lower = prev_on_line(&lexemes, idx).map(|p| lexemes[p].text(text).to_ascii_lowercase());
-        if prev_lower.as_deref() == Some("end") {
+        // Skip function/subroutine/event declarations inside forward, prototype, or type-header bodies
+        if in_forward || in_prototypes || in_type_body {
             continue;
         }
+
+        // Only match declaration keywords at start of line or after modifiers (public/private/protected/global)
         let at_decl_pos = matches!(
-            prev_lower.as_deref(),
+            prev_line.as_deref(),
             None | Some("public") | Some("private") | Some("protected") | Some("global")
         );
         if !at_decl_pos {
@@ -817,7 +849,7 @@ pub fn outline(text: &str) -> Vec<Symbol> {
                     parent: current_type,
                 });
             }
-        } else if lower == "on" && prev_lower.is_none() {
+        } else if lower == "on" && prev_line.is_none() {
             // `on [class.]<event>`
             let Some(first) = next_sig(&lexemes, idx + 1) else {
                 continue;

@@ -43,23 +43,62 @@ pub fn index(doc: &Document) -> Edges {
         edges.definitions.push(Anchor { key, range });
     }
 
-    // 2. References and inheritance aliases
+    // 2. References and inheritance aliases (skip `forward` and `prototypes` sections)
+    let mut in_forward = false;
+    let mut in_prototypes = false;
+    let mut in_type_body = false;
+
     for (idx, lx) in lexemes.iter().enumerate() {
         if lx.kind != Kind::Ident {
-            continue;
-        }
-        if def_spans.contains(&(lx.start, lx.end)) {
             continue;
         }
 
         let raw = lx.text(src);
         let lower = raw.to_ascii_lowercase();
-        if is_keyword(&lower) || is_primitive_type(&lower) {
+        let prev = prev_on_line(&lexemes, idx).map(|p| lexemes[p].text(src).to_ascii_lowercase());
+        let next = next_sig(&lexemes, idx + 1).map(|n| lexemes[n].text(src));
+        let next_lower = next.map(str::to_ascii_lowercase);
+
+        if lower == "end" {
+            match next_lower.as_deref() {
+                Some("forward") => in_forward = false,
+                Some("prototypes") => in_prototypes = false,
+                Some("type") => in_type_body = false,
+                _ => {}
+            }
+            continue;
+        }
+        if prev.as_deref() == Some("end") {
+            continue;
+        }
+        if lower == "forward" && prev.is_none() {
+            if next_lower.as_deref() == Some("prototypes") {
+                in_prototypes = true;
+            } else {
+                in_forward = true;
+            }
+            continue;
+        }
+        if lower == "type" && next_lower.as_deref() == Some("prototypes") {
+            in_prototypes = true;
+            continue;
+        }
+        if lower == "type" && next_lower.as_deref() != Some("variables") {
+            in_type_body = true;
+        }
+        if in_forward || in_prototypes {
+            continue;
+        }
+        if in_type_body && prev.as_deref() != Some("from") {
             continue;
         }
 
-        let prev = prev_on_line(&lexemes, idx).map(|p| lexemes[p].text(src).to_ascii_lowercase());
-        let next = next_sig(&lexemes, idx + 1).map(|n| lexemes[n].text(src));
+        if def_spans.contains(&(lx.start, lx.end)) {
+            continue;
+        }
+        if is_keyword(&lower) || is_primitive_type(&lower) {
+            continue;
+        }
 
         // `type Child from Parent` -> reference `type#parent` + inheritance alias
         if prev.as_deref() == Some("from") {

@@ -392,4 +392,52 @@ end function
         assert_eq!(edges.definitions.len(), 2000);
         assert_eq!(edges.references.len(), 4000);
     }
+
+    #[test]
+    fn outline_and_definition_skip_forward_prototypes() {
+        let src = r#"$PBExportHeader$n_dup.sru
+forward
+global type n_dup from nonvisualobject
+end type
+end forward
+
+global type n_dup from nonvisualobject
+event ue_save ( )
+end type
+
+forward prototypes
+public function string of_greet (string as_name)
+public subroutine of_noop ()
+end prototypes
+
+public function string of_greet (string as_name);
+    return of_greet(as_name)
+end function
+
+public subroutine of_noop ();
+    of_noop()
+end subroutine
+
+event ue_save ( );
+end event
+"#;
+        let symbols = powerscript::outline(src);
+        let count_sym = |name: &str| symbols.iter().filter(|s| s.name == name).count();
+        assert_eq!(count_sym("n_dup"), 1, "should skip forward type declaration");
+        assert_eq!(count_sym("of_greet"), 1, "should skip forward prototype");
+        assert_eq!(count_sym("of_noop"), 1, "should skip subroutine prototype");
+        assert_eq!(count_sym("ue_save"), 1, "should skip event declaration in type body");
+
+        let doc = Document { path: "/project/n_dup.sru".into(), language: "powerscript".into(), version: 1, text: src.into() };
+        let call_pos = openidea_plugin::text::position(src, src.rfind("of_greet").unwrap());
+        let defs = lsp::definition(&doc, call_pos);
+        assert_eq!(defs.len(), 1, "definition should jump directly to implementation");
+        let impl_line = src[..src.find("public function string of_greet (string as_name);").unwrap()].matches('\n').count() as u32;
+        assert_eq!(defs[0].range.start.line, impl_line);
+
+        let edges = indexer::index(&IndexDocument { path: "/project/n_dup.sru".into(), text: src.into(), symbols: Vec::new() });
+        assert_eq!(edges.definitions.iter().filter(|d| d.key == "type#n_dup").count(), 1);
+        assert_eq!(edges.definitions.iter().filter(|d| d.key == "sym#of_greet").count(), 1);
+        assert_eq!(edges.definitions.iter().filter(|d| d.key == "sym#ue_save").count(), 1);
+    }
 }
