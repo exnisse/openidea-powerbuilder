@@ -1,0 +1,27 @@
+id = "powerbuilder"
+name = "PowerBuilder"
+version = "0.3.0"
+description = "PowerBuilder support (PowerScript & DataWindow): file detection, syntax highlighting, structure view, and code folding."
+authors = ["OpenIDEA PowerBuilder Plugin contributors"]
+license = "MIT"
+change-notes = "0.3.0 — Added background documentIndexer for cross-file Go to Definition, Find Usages, and Rename across PowerScript files."
+categories = ["languages"]
+engines.openidea = "^1.3"
+wasm = "dist/plugin.wasm"
+activation = ["on-language:powerscript", "on-language:datawindow"]
+
+[capabilities]
+required = ["project.read"]
+
+[[contributes.languages]]
+path = "languages/powerscript.toml"
+
+[[contributes.languages]]
+path = "languages/datawindow.toml"
+
+[[contributes.providers]]
+kinds = ["completion", "definition", "hover", "diagnostics"]
+languages = ["powerscript"]
+
+[[contributes.documentIndexers]]
+extensions = ["sra", "sru", "srw", "srm", "srs", "srf", "srj", "srq"]

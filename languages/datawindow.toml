@@ -1,0 +1,7 @@
+id = "datawindow"
+name = "DataWindow"
+extensions = ["srd"]
+first-line = "^(HA)?\\$PBExportHeader\\$.*\\.srd"
+line-comment = "//"
+block-comment = ["/*", "*/"]
+indent = { tab-size = 4, insert-spaces = true }

@@ -1,0 +1,7 @@
+id = "powerscript"
+name = "PowerScript"
+extensions = ["sra", "sru", "srw", "srm", "srs", "srf", "srj", "srq"]
+first-line = "^(HA)?\\$PBExportHeader\\$.*\\.sr[auwmsfjq]"
+line-comment = "//"
+block-comment = ["/*", "*/"]
+indent = { tab-size = 4, insert-spaces = false }
